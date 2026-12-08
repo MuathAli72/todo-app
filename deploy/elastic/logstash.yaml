@@ -88,6 +88,24 @@ spec:
               memory: 1Gi
             limits:
               memory: 1Gi
+          # Stall guard: Logstash rewrites audit_last_run after every run (once a minute), even when
+          # there are no new rows. If it hasn't for 5 minutes, it has stopped trying (the 5-day stall
+          # in Nov), so Kubernetes restarts it, the same fix as deleting the pod by hand.
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - find /usr/share/logstash/data/audit_last_run -mmin -5 | grep -q .
+            # Logstash takes about a minute to start, and after the laptop was off the file is old:
+            # don't ask during the first 3 minutes, or it would restart forever.
+            initialDelaySeconds: 180
+            # Ask once a minute, the same as the copy schedule.
+            periodSeconds: 60
+            timeoutSeconds: 10
+            # Restart only after 5 "no" answers in a row: after the laptop wakes from sleep,
+            # the file is old for a moment, and this gives Logstash about 5 minutes to catch up.
+            failureThreshold: 5
           volumeMounts:
             - name: jdbc-driver
               mountPath: /usr/share/logstash/jdbc
